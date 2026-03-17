@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>智能运动康复系统 - 旗舰版</title>
+  <title>智能运动康复系统 - 宽屏旗舰版</title>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
@@ -14,7 +14,7 @@
       display: flex; justify-content: center; color: #333;
     }
 
-    /* ================= 弹窗系统 (免责声明 & 说明书) ================= */
+    /* ================= 弹窗系统 ================= */
     .modal-overlay {
       position: fixed; top: 0; left: 0; width: 100%; height: 100%;
       background: rgba(0,0,0,0.7); backdrop-filter: blur(5px); 
@@ -32,7 +32,7 @@
     .modal-text p { margin-top: 0; margin-bottom: 10px; }
     .modal-text ul { padding-left: 20px; margin-top: 5px; }
 
-    /* ================= 主体框架 (响应式折叠布局) ================= */
+    /* ================= 主体框架 ================= */
     .app-wrapper { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; width: 100%; max-width: 1400px; }
     .card { background: white; border-radius: 16px; box-shadow: 0 8px 30px rgba(0,0,0,0.04); padding: 24px; }
     .sidebar { flex: 1; min-width: 300px; max-width: 320px; display: flex; flex-direction: column; gap: 20px; }
@@ -53,9 +53,9 @@
     .btn-stop { background-color: #FFEBEE; color: #C62828; text-align: center; }
     .btn-info { background-color: #E3F2FD; color: #007AFF; text-align: center; border: 1px solid #BBDEFB; }
 
-    /* ================= 视频容器 (弹簧缩放) ================= */
+    /* ================= 视频容器 (🔴 魔法 1：解锁 16:9 宽屏比例) ================= */
     .camera-container { 
-      position: relative; width: 100%; max-width: 800px; aspect-ratio: 4 / 3; 
+      position: relative; width: 100%; max-width: 1000px; aspect-ratio: 16 / 9; 
       border-radius: 16px; overflow: hidden; background-color: #111; box-shadow: 0 12px 40px rgba(0,0,0,0.15);
     }
     .input_video, .output_canvas { width: 100% !important; height: 100% !important; position: absolute; left: 0; top: 0; transform: scaleX(-1); } 
@@ -91,8 +91,8 @@
       <div class="modal-text" style="font-size: 15px;">
         <p><strong>🏋️‍♂️ AI 拉伸姿态评测</strong></p>
         <ul>
-          <li><strong>实时纠错：</strong>像一面智能镜子，实时抓取骨骼关键点，对比标准动作。</li>
-          <li><strong>双重专注计时：</strong>不仅记录开启系统的“实际时间”，还会精准累加你动作达标时的“有效拉伸时间”。</li>
+          <li><strong>实时防作弊：</strong>系统会自动检测您的鼻尖与双脚踝，确保全身入框才开始计分。</li>
+          <li><strong>双重专注计时：</strong>不仅记录开启系统的“实际时间”，还会精准累加您动作达标时的“有效拉伸时间”。</li>
         </ul>
         <p><strong>🎤 黑科技双模控制 (手动 + 声控)</strong></p>
         <ul>
@@ -111,7 +111,6 @@
   </div>
 
   <div class="app-wrapper">
-    
     <div class="sidebar card">
       <h2>⚕️ 智能康复引擎</h2>
       <button class="btn btn-info" onclick="showIntro()" style="margin-bottom: 20px;">📖 查看产品说明书</button>
@@ -136,8 +135,8 @@
 
     <div class="main-screen card">
       <div class="camera-container">
-        <video class="input_video" width="800" height="600"></video>
-        <canvas class="output_canvas" width="800" height="600"></canvas>
+        <video class="input_video" width="1280" height="720"></video>
+        <canvas class="output_canvas" width="1280" height="720"></canvas>
       </div>
     </div>
   </div>
@@ -149,7 +148,7 @@
       let warningText = document.getElementById('modal-warning');
       if (checkbox.checked) {
         document.getElementById('disclaimer-modal').style.display = 'none';
-        showIntro(); // 关闭免责后自动弹说明书
+        showIntro(); 
       } else {
         warningText.style.display = 'block';
         checkbox.style.outline = "2px solid red";
@@ -169,7 +168,7 @@
     let timerInterval = null;        
     let danmakuStartTime = 0;        
     let danmakuMessage = "";         
-    let cheerAudio = new Audio('audio/cheer.mp3'); // 别忘了放你的 mp3 文件！
+    let cheerAudio = new Audio('audio/cheer.mp3'); 
 
     // --- 3. 工具函数 ---
     function formatTime(sec) {
@@ -189,7 +188,7 @@
       currentStretchTargetAngle = targetAngle;
       lastStretchState = "等待检测...";
       lastStretchColor = "#888";
-      actualSeconds = 0; effectiveSeconds = 0; // 换动作重新计时
+      actualSeconds = 0; effectiveSeconds = 0; 
       resetBtnClass('btn-', ['pose1', 'pose2', 'pose3', 'pose4', 'pose5'], poseId, 'active-item');
       document.getElementById('ref-image').src = imagePath;
     }
@@ -217,29 +216,53 @@
         let p = results.poseLandmarks;
         let lShoulder = p[11], lElbow = p[13], lWrist = p[15];
         let lHip = p[23], lKnee = p[25], lAnkle = p[27];
+        
+        // 抓取鼻子和右脚踝，用来做“安检门”
+        let nose = p[0];
+        let rAnkle = p[28];
 
         canvasCtx.save();
         canvasCtx.scale(-1, 1);
         canvasCtx.translate(-canvasElement.width, 0);
         canvasCtx.font = "bold 32px -apple-system, sans-serif";
 
-        // 角度评测与防抖动 (<20度绿灯，>35度红灯)
-        if (lShoulder && lElbow && lWrist && lHip && lKnee) {
-            let currentAngle = (currentStretchTargetAngle === 180) ? calculateAngle(lShoulder, lElbow, lWrist) : calculateAngle(lHip, lKnee, lAnkle); 
-            let diff = Math.abs(currentAngle - currentStretchTargetAngle);
+        // ================= 🔴 魔法 3：全身入框扫描仪 =================
+        let isWholeBodyVisible = (nose && lAnkle && rAnkle && 
+                                  nose.visibility > 0.6 && 
+                                  lAnkle.visibility > 0.6 && 
+                                  rAnkle.visibility > 0.6);
 
-            if (diff > 35) { lastStretchState = "❌ 动作大幅度偏离"; lastStretchColor = "#FF3B30"; } 
-            else if (diff < 20) { lastStretchState = "✅ 动作标准"; lastStretchColor = "#34C759"; }
+        if (!isWholeBodyVisible) {
+            // 没露出全身：判定不标准，有效时间冻结
+            isPoseStandard = false;
             
-            isPoseStandard = (lastStretchState === "✅ 动作标准");
+            canvasCtx.fillStyle = "rgba(0,0,0,0.7)";
+            canvasCtx.fillRect(0, canvasElement.height/2 - 60, canvasElement.width, 100);
+            
+            canvasCtx.fillStyle = "#FFCC00"; 
+            canvasCtx.font = "bold 45px -apple-system, sans-serif";
+            // 居中文字（1280/2 = 640）
+            canvasCtx.fillText("⚠️ 请往后站一点或调整屏幕，露出全身！", canvasElement.width/2 - 380, canvasElement.height/2 + 10);
+            
+        } else {
+            // 全身入框，正常计算角度
+            if (lShoulder && lElbow && lWrist && lHip && lKnee) {
+                let currentAngle = (currentStretchTargetAngle === 180) ? calculateAngle(lShoulder, lElbow, lWrist) : calculateAngle(lHip, lKnee, lAnkle); 
+                let diff = Math.abs(currentAngle - currentStretchTargetAngle);
 
-            canvasCtx.fillStyle = "rgba(0,0,0,0.5)";
-            canvasCtx.fillRect(10, 15, canvasCtx.measureText(lastStretchState).width + 20, 50);
-            canvasCtx.fillStyle = lastStretchColor;
-            canvasCtx.fillText(lastStretchState, 20, 50);
+                if (diff > 35) { lastStretchState = "❌ 动作大幅度偏离"; lastStretchColor = "#FF3B30"; } 
+                else if (diff < 20) { lastStretchState = "✅ 动作标准"; lastStretchColor = "#34C759"; }
+                
+                isPoseStandard = (lastStretchState === "✅ 动作标准");
+
+                canvasCtx.fillStyle = "rgba(0,0,0,0.5)";
+                canvasCtx.fillRect(10, 15, canvasCtx.measureText(lastStretchState).width + 20, 50);
+                canvasCtx.fillStyle = lastStretchColor;
+                canvasCtx.fillText(lastStretchState, 20, 50);
+            }
         }
 
-        // 绘制双重计时器
+        // --- 绘制双重计时器 ---
         let timerText = `⏱️ 实际: ${formatTime(actualSeconds)} | 有效: ${formatTime(effectiveSeconds)}`;
         let tWidth = canvasCtx.measureText(timerText).width;
         canvasCtx.fillStyle = "rgba(0,0,0,0.6)";
@@ -247,7 +270,7 @@
         canvasCtx.fillStyle = isPoseStandard ? "#34C759" : "white";
         canvasCtx.fillText(timerText, canvasElement.width - tWidth - 20, 50);
 
-        // 绘制 30 秒鼓励弹幕
+        // --- 绘制 30 秒鼓励弹幕 ---
         let now = Date.now();
         if (now - danmakuStartTime < 4000) {
             let progress = (now - danmakuStartTime) / 4000;
@@ -264,8 +287,10 @@
 
     const pose = new Pose({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`});
     pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+    
+    // 🔴 魔法 4：告诉摄像头我们要 1280x720 的高清大宽屏画幅！
+    const camera = new Camera(videoElement, { onFrame: async () => { await pose.send({image: videoElement}); }, width: 1280, height: 720 });
     pose.onResults(onResults);
-    const camera = new Camera(videoElement, { onFrame: async () => { await pose.send({image: videoElement}); }, width: 800, height: 600 });
     
     // --- 5. 摄像头与计时器总控制 ---
     function startCamera() {
