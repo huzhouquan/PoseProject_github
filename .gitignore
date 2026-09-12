@@ -1,0 +1,14 @@
+# Security & environment variables
+.env
+.env.*
+*.env
+
+# Local notes & temporary directories
+plan.txt
+_temp_skills/
+
+# Office temp/lock files
+~$*
+
+# Sibling subproject with independent git repository
+rehab-backend/
