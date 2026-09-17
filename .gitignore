@@ -7,6 +7,10 @@
 plan.txt
 _temp_skills/
 
+# AI 工具链本地配置（CodeArts / CodeBuddy 技能目录）
+.agents/
+.codebuddy/
+
 # Office temp/lock files
 ~$*
 
