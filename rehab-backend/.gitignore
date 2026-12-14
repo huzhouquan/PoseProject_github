@@ -1,0 +1,8 @@
+# 本机依赖和训练数据
+/node_modules/
+/history.json
+
+# 本机恢复副本和未完成写入
+*.json.bak
+*.json.*.tmp
+*.json.corrupt-*

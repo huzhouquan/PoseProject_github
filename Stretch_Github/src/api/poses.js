@@ -1,11 +1,22 @@
 // ================= 动作库接口 =================
 // 从 App.vue 原内联逻辑迁移：后端 /api/poses 读取 + 本地兜底动作库。
+import { requestJson } from './request.js';
 
 /** 从后端拉取动作库（失败会 throw，由调用方兜底回本地默认动作库） */
 export async function fetchPosesFromApi() {
-  const res = await fetch('/api/poses');
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  const poses = await requestJson('/api/poses');
+  if (!poses || typeof poses !== 'object' || Array.isArray(poses) || !Object.keys(poses).length
+      || Object.values(poses).some(pose => !pose || typeof pose.name !== 'string' || !pose.name.trim()
+          || typeof pose.image !== 'string' || !Array.isArray(pose.joints) || !pose.joints.length
+          || pose.joints.some(joint => !joint || typeof joint.name !== 'string'
+              || !['p1', 'p2', 'p3'].every(field => Number.isInteger(joint[field]) && joint[field] >= 0 && joint[field] <= 32)
+              || !Number.isFinite(joint.target) || joint.target < 0 || joint.target > 180
+              || !Number.isFinite(joint.weight) || joint.weight <= 0 || joint.weight > 1
+              || (joint.tol !== undefined && (!Number.isFinite(joint.tol) || joint.tol < 0 || joint.tol > 180))
+              || (joint.sigma !== undefined && (!Number.isFinite(joint.sigma) || joint.sigma <= 0))))) {
+    throw new Error('动作库格式无效');
+  }
+  return poses;
 }
 
 /**

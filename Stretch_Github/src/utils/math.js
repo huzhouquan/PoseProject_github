@@ -118,14 +118,13 @@ export function evaluatePoseQuality(landmarks, standard, use3d = false) {
           maxExcess = excess;
           let action = "需调整角度";
 
-          // 根据关节名称的关键字，匹配动词
+          // 明确的关节动作按偏差方向提示；无法确定方向时采用中性提示。
           if (displayName.includes("伸直")) action = "请进一步伸直";
           else if (displayName.includes("抬举")) action = currentAngle < joint.target ? "请继续抬高" : "请稍微放低";
-          else if (displayName.includes("折叠") || displayName.includes("弯曲") || displayName.includes("姿态") || displayName.includes("支撑")) action = "请加大弯曲幅度";
-          else if (displayName.includes("躯干") || displayName.includes("脊柱") || displayName.includes("肩防代偿")) action = "注意保持身体挺直";
-          else if (displayName.includes("下压")) action = "请继续向下弯腰";
-          else if (displayName.includes("跨胸")) action = "请再贴近胸口一点";
-          else if (displayName.includes("后摆")) action = "请向后伸展";
+          else if ((displayName.includes("折叠") || displayName.includes("弯曲") || displayName.includes("姿态") || displayName.includes("支撑"))
+              && (/Elbow|Knee/i.test(joint.id))) action = currentAngle > joint.target ? "请适度增加弯曲" : "请适度减小弯曲";
+          else if (displayName.includes("躯干") || displayName.includes("脊柱") || displayName.includes("肩防代偿")) action = "请对照参考调整姿态";
+          else if (displayName.includes("下压") || displayName.includes("跨胸") || displayName.includes("后摆")) action = "请对照参考调整幅度";
 
           let partName = displayName.replace("度", "").replace("防代偿", "").replace("监测", "").replace("防侧弯", "").replace("防前倾", "");
 

@@ -14,5 +14,5 @@ _temp_skills/
 # Office temp/lock files
 ~$*
 
-# Sibling subproject with independent git repository
-rehab-backend/
+# 本机界面审查脚本、截图和运行日志
+/.ui-review/

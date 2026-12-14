@@ -1,51 +1,19 @@
 <template>
-  <Transition name="modal-fade">
-    <div v-if="show" class="modal-overlay">
-      <div class="modal-content">
-        <h3 class="modal-title" style="color: var(--primary);">📖 个人体态追踪小工具 (测试版)</h3>
-        <div class="modal-text" style="font-size: 15px;">
-          <p><strong>🏋️‍♂️ 拉伸姿态评测</strong></p>
-          <ul>
-            <li><strong>实时防作弊：</strong>系统会自动检测您的鼻尖与双脚踝，确保全身入框才开始计分。</li>
-            <li><strong>双重专注计时：</strong>不仅记录开启系统的“实际时间”，还会精准累加您动作达标时的“有效拉伸时间”。</li>
-            <li><strong>数据追踪：</strong>自动记录每次训练的时长与动作，帮您建立拉伸闭环。</li>
-          </ul>
-          <p><strong>🎤 黑科技双模控制 (手动 + 声控)</strong></p>
-          <ul>
-            <li><strong>手动模式：</strong>点击左侧按钮，随时开启或关闭视觉引擎。</li>
-            <li><strong>声控模式：</strong>点击“开启语音声控”，直接对电脑喊出 <strong>“打开”</strong> 或 <strong>“关闭”</strong>，即可隔空控制摄像头！</li>
-          </ul>
-          <p><strong>🎉 趣味互动体验</strong></p>
-          <ul>
-            <li>坚持拉伸每满 30 秒，系统会触发鼓励弹幕与专属欢呼音效！</li>
-          </ul>
-        </div>
-        <div style="text-align: center;">
-          <button class="btn btn-info intro-confirm" @click="emit('update:show', false)">我了解啦，开始体验！</button>
-        </div>
-      </div>
-    </div>
-  </Transition>
+  <ModalFrame :show="show" title="从选择动作，到完成一次训练" eyebrow="使用说明" @update:show="emit('update:show', $event)">
+    <p class="dialog-lead">开始前，为身体留出足够的活动空间，并将摄像头放在稳定的位置。</p>
+    <div class="intro-step"><span>01</span><div><h3>选择动作与模式</h3><p>点击当前动作打开动作库，参照图片完成准备。训练模式显示关节连线与动作建议；考核模式隐藏指导，结束后显示评分。</p></div></div>
+    <div class="intro-step"><span>02</span><div><h3>开启摄像头，保持入镜</h3><p>点击“开始训练”并允许摄像头访问。让面部、双肩与所需关节清晰可见。盲区或未检测到姿态时，有效时间暂停累计。</p></div></div>
+    <div class="intro-step"><span>03</span><div><h3>结束训练，查看结果</h3><p>实际时长记录会话时间，有效时长记录动作达标时间。点击“结束并查看报告”查看综合评分与最佳匹配帧的关节分析。</p></div></div>
+    <div class="notice-box intro-note">高级设置中可调整识别精度或开启语音控制，说“打开”或“关闭”操作摄像头。浏览器语音服务可能需要联网。</div>
+    <template #footer><button class="btn btn-primary" @click="emit('update:show', false)">开始选择动作<AppIcon name="arrow"/></button></template>
+  </ModalFrame>
 </template>
-
 <script setup>
-defineProps({
-  show: Boolean
-});
-
+import ModalFrame from '../ui/ModalFrame.vue';
+import AppIcon from '../ui/AppIcon.vue';
+defineProps({ show: Boolean });
 const emit = defineEmits(['update:show']);
 </script>
-
 <style scoped>
-.intro-confirm {
-  width: 100%;
-  font-size: 16px;
-  padding: 13px;
-  font-weight: 700;
-  background: var(--primary);
-  color: #fff;
-  border-radius: 999px;
-  justify-content: center;
-}
-.intro-confirm:hover { background: var(--primary-hover); color: #fff; }
+.intro-step { display: flex; gap: 18px; padding: 17px 0; border-top: 1px solid var(--border); }.intro-step > span { font-family: var(--font-data); color: var(--accent); font-size: 12px; padding-top: 2px; }.intro-step h3 { font-size: 14px; margin-bottom: 6px; }.intro-step p { font-size: 12px; color: var(--text-2); line-height: 1.9; }.intro-note { font-size: 12px; margin: 14px 0 0; }
 </style>

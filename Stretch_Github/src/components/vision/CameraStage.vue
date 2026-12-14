@@ -1,374 +1,93 @@
 <template>
-  <div ref="containerEl" class="camera-container" :class="{ 'is-running': running, 'is-loading': loading }" :style="boxAspect ? { aspectRatio: boxAspect } : null">
-    <video ref="videoEl" class="input_video" width="1280" height="960" autoplay muted playsinline webkit-playsinline></video>
-    <canvas ref="canvasEl" class="output_canvas" width="1280" height="960"></canvas>
-
-    <!-- 弹幕庆祝（DOM 合成层）：用 transform + opacity 驱动，走合成器线程，
-         完全独立于 MediaPipe onResults 画布绘制，避免 canvas 阴影等高开销操作
-         拖慢实时姿态识别。由父级在每满 30 秒且处于训练模式时更新 danmaku 触发。 -->
-    <div ref="danmakuEl" class="danmaku" aria-hidden="true"></div>
-
-    <!-- 顶部 HUD（DOM 合成层）：左上动作评分/训练建议 + 右上实际/有效计时。
-         轻玻璃态 backdrop-filter + 柔和过渡；数据内容与更新逻辑由父级 hud prop 提供，保持不变。 -->
-    <template v-if="running && hud">
-      <!-- 左上：动作评分 / 实时训练建议（考核模式仅显示盲测状态） -->
-      <div class="hud hud-status" :class="{ 'hud-hidden': !hud.show }">
-        <span class="hud-dot" :style="{ background: hud.isTestMode ? '#FF3B30' : hud.statusColor }"></span>
-        <!-- 仅在「状态类别」变化时重放淡入（绿/红/盲测），分数跳动不触发，避免闪烁 -->
-        <span :key="hud.isTestMode ? 'test' : hud.statusColor" class="hud-status-text">
-          {{ hud.isTestMode ? '🔴 盲测考核中...' : hud.status }}
-        </span>
+  <section class="vision-panel" aria-label="摄像头训练舞台">
+    <div class="stage-toolbar">
+      <span class="stage-source"><AppIcon name="camera"/>实时画面</span>
+      <span class="stage-status"><i :class="{ live: visionStatus.phase === 'running', connecting: ['connecting', 'preparing'].includes(visionStatus.phase) }"></i>{{ visionStatus.label }}</span>
+    </div>
+    <div ref="containerEl" class="camera-container" :class="{ 'is-running': running, 'has-error': errorMessage }">
+      <video ref="videoEl" class="input_video" width="1280" height="960" autoplay muted playsinline webkit-playsinline></video>
+      <canvas ref="canvasEl" class="output_canvas" width="1280" height="960" role="img" aria-label="摄像头镜像画面"></canvas>
+      <div v-show="danmakuEnabled && !hud?.isTestMode" ref="danmakuEl" class="danmaku" aria-hidden="true"></div>
+      <div v-if="!running || visionStatus.phase === 'preparing'" class="cam-empty">
+        <PoseFigure/>
+        <span class="frame-corner corner-tl"></span><span class="frame-corner corner-tr"></span><span class="frame-corner corner-bl"></span><span class="frame-corner corner-br"></span>
+        <div class="cam-empty-copy">
+          <p class="stage-eyebrow">{{ visionStatus.phase === 'idle' ? '准备好，让身体舒展开' : visionStatus.label }}</p>
+          <h2>{{ visionStatus.phase === 'idle' ? '你的训练，从这里开始' : visionStatus.timeNote }}</h2>
+          <p>{{ visionStatus.description }}</p>
+        </div>
       </div>
-
-      <!-- 右上：实际 / 有效计时（考核模式仅显示盲测计时，保持中性色） -->
-      <div class="hud hud-timer" :class="{ 'hud-hidden': !hud.show }">
-        <template v-if="hud.isTestMode">
-          <span class="hud-timer-label">盲测计时</span>
-          <span :key="hud.actualTime" class="hud-timer-value">{{ hud.actualTime }}</span>
-        </template>
-        <template v-else>
-          <span class="hud-timer-item">
-            <span class="hud-timer-label">实际</span>
-            <span :key="hud.actualTime" class="hud-timer-value">{{ hud.actualTime }}</span>
-          </span>
-          <span class="hud-timer-sep" aria-hidden="true"></span>
-          <span class="hud-timer-item">
-            <span class="hud-timer-label">有效</span>
-            <span :key="hud.effectiveTime" class="hud-timer-value" :class="{ 'is-ok': hud.isPoseStandard }">{{ hud.effectiveTime }}</span>
-          </span>
-        </template>
+      <div v-if="visionStatus.phase === 'running'" class="stage-live-tag"><i></i>{{ hud?.isTestMode ? '考核记录中' : '实时姿态追踪' }}</div>
+      <div v-else-if="running" class="stage-wait-tag">{{ visionStatus.label }} · {{ visionStatus.timeNote }}</div>
+      <span class="stage-local"><AppIcon name="shield"/>视频仅在本地处理</span>
+    </div>
+    <div v-if="errorMessage" class="camera-error" role="alert"><AppIcon name="alert"/><div><strong>{{ visionStatus.phase === 'paused' ? '识别暂时中断' : visionStatus.phase === 'preparing' ? '识别画面尚未就绪' : '暂时无法开始识别' }}</strong><p>{{ errorMessage }}</p></div></div>
+    <div class="feedback-strip" :class="{ 'exam-feedback': hud?.isTestMode }">
+      <div class="feedback-status">
+        <span class="feedback-label">{{ hud?.isTestMode ? '考核状态' : '动作反馈' }}</span>
+        <strong :class="{ 'feedback-good': running && hud?.isPoseStandard && !hud?.isTestMode }">{{ feedbackText }}</strong>
+        <p>{{ visionStatus.phase !== 'running' ? visionStatus.timeNote : hud?.isTestMode ? '评分在后台记录，结束后查看报告。' : '仅可见关节参与评分，盲区不计为零分。' }}</p>
       </div>
-    </template>
-
-    <!-- 空状态：摄像头未启动（图标 + 标题 + 说明，与「启动视觉系统」按钮形成层级） -->
-    <div v-if="!running && !loading" class="cam-empty">
-      <div class="cam-empty-ic">📷</div>
-      <div class="cam-empty-title">摄像头已关闭</div>
-      <div class="cam-empty-desc">点击「启动视觉系统」，开始你的拉伸追踪</div>
+      <div v-if="!hud?.isTestMode" class="timer-item score-item"><span class="feedback-label">姿态得分</span><strong>{{ running && hud?.show ? (hud?.score ?? '—') : '—' }}</strong></div>
+      <div class="timer-item"><span class="feedback-label">实际时长</span><strong>{{ hud?.actualTime || '00:00' }}</strong></div>
+      <div v-if="!hud?.isTestMode" class="timer-item effective-timer"><span class="feedback-label">有效时长</span><strong>{{ hud?.effectiveTime || '00:00' }}</strong></div>
     </div>
-
-    <!-- 系统状态徽标（右下角，不遮挡左上训练建议 / 右上计时） -->
-    <div v-if="loading" class="cam-chip chip-loading">
-      <span class="cam-dot"></span><span>正在连接…</span>
-    </div>
-    <div v-else-if="running" class="cam-chip chip-live">
-      <span class="cam-dot"></span><span>实时追踪中</span>
-    </div>
-  </div>
+  </section>
 </template>
-
 <script setup>
-import { ref, watch, onUnmounted } from 'vue';
-
-// 视觉引擎（MediaPipe 实时绘制/识别）仍由父级 App.vue 统一编排，
-// 本组件仅承载画面 DOM 并把元素 ref 暴露给父级使用；running/loading 仅用于外观状态指示。
-const props = defineProps({
-  running: Boolean,
-  loading: Boolean,
-  // O5 摄像头画面宽高比（父级随实际视频自适应传入，默认 4:3 与 CSS 兜底一致）
-  boxAspect: { type: String, default: '1.3333' },
-  // 弹幕触发：{ fire, text } —— fire 每次递增表示触发一次，text 为弹幕文案
-  danmaku: { type: Object, default: null },
-  // 顶部 HUD：{ status, statusColor, actualTime, effectiveTime, isPoseStandard, isTestMode, show }
-  hud: { type: Object, default: null }
-});
-
-const videoEl = ref(null);
-const canvasEl = ref(null);
-const containerEl = ref(null);
-const danmakuEl = ref(null);
-
+import { ref, watch, onUnmounted, computed } from 'vue';
+import AppIcon from '../ui/AppIcon.vue';
+import PoseFigure from '../ui/MediaPipePoseFigure.vue';
+const props = defineProps({ running: Boolean, loading: Boolean, visionStatus: { type: Object, default: () => ({ phase: 'idle', label: '摄像头未开启', description: '选择动作和模式，然后开始。', timeNote: '计时未开始' }) }, boxAspect: { type: String, default: '1.3333' }, danmaku: { type: Object, default: null }, danmakuEnabled: { type: Boolean, default: true }, hud: { type: Object, default: null }, errorMessage: String });
+const videoEl = ref(null), canvasEl = ref(null), containerEl = ref(null), danmakuEl = ref(null);
 defineExpose({ videoEl, canvasEl });
-
-// ================= 弹幕动画（DOM 合成层，与 MediaPipe 主循环解耦） =================
-// 用 Web Animations API 只做 transform + opacity 的合成器动画：不触发 layout/reflow、
-// 不占用 onResults 主线程，因此不会影响 MediaPipe 实时姿态识别与摄像头帧率。
-// 每次 30 秒触发只驱动这一个元素一次，动画 4 秒后自终止，无元素/定时器累积。
+const feedbackText = computed(() => {
+  if (props.visionStatus.phase !== 'running') return props.visionStatus.phase === 'idle' ? (props.hud?.isTestMode ? '等待开始考核' : '等待开始训练') : props.visionStatus.label;
+  if (props.hud?.isTestMode) return props.running ? '正在记录本次考核' : '等待开始考核';
+  if (props.loading) return '正在连接摄像头';
+  if (!props.running) return '等待开始训练';
+  if (!props.hud?.show) return '尚未识别到完整姿态';
+  return (props.hud.status || '正在识别').replace(/[✅❌⚠️]/gu, '').replace('纠正:', '').trim();
+});
+// 庆祝提示仍由低频事件触发，不进入逐帧绘制流程。
 let danmakuAnimation = null;
-
-const cancelDanmaku = () => {
-  if (danmakuAnimation) {
-    danmakuAnimation.cancel();
-    danmakuAnimation = null;
-  }
-};
-
+const cancelDanmaku = () => { danmakuAnimation?.cancel(); danmakuAnimation = null; };
 const showDanmaku = (text) => {
-  const el = danmakuEl.value;
-  const box = containerEl.value;
-  if (!el || !box) return;
+  const el = danmakuEl.value, box = containerEl.value;
+  if (!el || !box || !props.danmakuEnabled || !props.running || props.loading || props.errorMessage || props.hud?.isTestMode) return;
   cancelDanmaku();
   el.textContent = text;
-  // 动画期间提示浏览器为该元素建合成层；结束后清除，避免常驻额外图层
-  el.style.willChange = 'transform, opacity';
-  // 一次性测量（仅触发瞬间，非逐帧）：容器宽度 + 文案宽度 + 两侧留白 = 完整横穿距离
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const travel = Math.max(box.clientWidth, 1) + el.offsetWidth + 60;
-  danmakuAnimation = el.animate(
-    [
-      { transform: 'translateX(0)', opacity: 0, offset: 0 },
-      { transform: 'translateX(0)', opacity: 1, offset: 0.02 },
-      { transform: `translateX(${-travel}px)`, opacity: 1, offset: 0.98 },
-      { transform: `translateX(${-travel}px)`, opacity: 0, offset: 1 }
-    ],
-    { duration: 4000, easing: 'linear' }
-  );
-  danmakuAnimation.onfinish = danmakuAnimation.oncancel = () => {
-    el.style.willChange = '';
-    danmakuAnimation = null;
-  };
+  danmakuAnimation = el.animate([{ transform: 'translateX(0)', opacity: 0 }, { transform: 'translateX(0)', opacity: 1, offset: .05 }, { transform: 'translateX(' + (-travel) + 'px)', opacity: 1, offset: .95 }, { transform: 'translateX(' + (-travel) + 'px)', opacity: 0 }], { duration: 4000, easing: 'linear' });
+  danmakuAnimation.onfinish = danmakuAnimation.oncancel = () => { danmakuAnimation = null; };
 };
-
-// 每次 fire 递增（每满 30 秒一次）触发弹幕；初始值 0 不触发
-watch(() => props.danmaku?.fire, (fire, oldFire) => {
-  if (fire == null || oldFire == null || fire === oldFire) return;
-  if (!props.danmaku?.text) return;
-  showDanmaku(props.danmaku.text);
-});
-
-// 摄像头停止或组件卸载时立刻终止动画，避免残留图层与后续开销
-watch(() => props.running, (running) => { if (!running) cancelDanmaku(); });
+watch(() => props.danmaku?.fire, (fire, oldFire) => { if (fire != null && oldFire != null && fire !== oldFire && props.danmaku?.text) showDanmaku(props.danmaku.text); });
+watch(() => [props.running, props.loading, props.errorMessage], ([running, loading, error]) => { if (!running || loading || error) cancelDanmaku(); });
+watch(() => [props.danmakuEnabled, props.hud?.isTestMode], ([enabled, isTestMode]) => { if (!enabled || isTestMode) cancelDanmaku(); });
 onUnmounted(cancelDanmaku);
 </script>
-
 <style scoped>
-/* ================= 智能缩放的视频框 (视觉焦点) ================= */
-.camera-container {
-  position: relative;
-  height: 85%;
-  max-width: 100%;
-  max-height: 100%;
-  aspect-ratio: 4 / 3;
-  background-color: #0b1220;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: var(--shadow-lg);
-  margin: 0;
-  transition: box-shadow .35s var(--ease), border-color .35s var(--ease);
-}
-.camera-container.is-running {
-  border-color: rgba(16, 185, 129, .34);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, .16), 0 0 0 1px rgba(16, 185, 129, .26), 0 0 46px rgba(16, 185, 129, .10);
-}
-.camera-container.is-loading {
-  border-color: rgba(37, 99, 235, .30);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, .16), 0 0 0 1px rgba(37, 99, 235, .24), 0 0 40px rgba(37, 99, 235, .10);
-}
-
-.input_video {
-  /* 隐形占位视频：必须保持渲染（不能 display:none），否则浏览器会暂停解码管线，
-     合盖恢复后画面将无法继续刷新。 */
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.output_canvas {
-  width: 100% !important;
-  height: 100% !important;
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform: scaleX(-1);
-  object-fit: cover;
-}
-
-/* ---------- 弹幕庆祝（DOM 合成层） ---------- */
-.danmaku {
-  position: absolute;
-  left: 100%;   /* 起始位：容器右缘外（文案完全位于画面右侧之外） */
-  top: 15%;
-  z-index: 5;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  font-size: 45px;
-  font-weight: 700;
-  color: #FFCC00;
-  white-space: nowrap;
-  letter-spacing: 0.01em;
-  /* 静态 text-shadow 只在图层创建时计算一次，替代原 canvas shadowBlur 的逐帧模糊开销 */
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
-  opacity: 0;   /* 未动画时不可见（动画期间由 WAAPI 驱动 opacity） */
-  pointer-events: none;
-  user-select: none;
-}
-
-/* ---------- 顶部 HUD（DOM 合成层，Apple 轻玻璃态） ----------
-   半透明 + 轻 blur + 细边框/柔和阴影，避免实心标签感；
-   全部用 opacity / transform / color 过渡，不触发 layout/reflow。 */
-.hud {
-  position: absolute;
-  top: 12px;
-  z-index: 7;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-radius: 12px;
-  background: rgba(13, 20, 33, 0.36);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
-  color: rgba(241, 245, 249, 0.92);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  line-height: 1;
-  pointer-events: none;
-  user-select: none;
-  transition: opacity .28s ease, transform .28s ease;
-}
-
-/* 人像出框时 HUD 淡出上移（与原画布「出框即隐藏」行为一致，但过渡更柔和） */
-.hud-hidden {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-
-/* ---- 左上：动作评分 / 实时训练建议 ---- */
-.hud-status {
-  left: 12px;
-  max-width: 66%;
-}
-.hud-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-  background: #888;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.05);
-  transition: background-color .25s ease;
-}
-.hud-status-text {
-  font-size: 17px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  animation: hud-status-in .22s ease-out both;
-}
-@keyframes hud-status-in {
-  from { opacity: 0; transform: translateY(3px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* ---- 右上：实际 / 有效计时 ---- */
-.hud-timer {
-  right: 12px;
-  justify-content: flex-end;
-}
-.hud-timer-item {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-}
-.hud-timer-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: rgba(148, 163, 184, 0.9);
-  letter-spacing: 0.03em;
-}
-.hud-timer-value {
-  font-size: 19px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums; /* 等宽数字：每秒跳动不产生横向抖动 */
-  letter-spacing: 0.02em;
-  color: rgba(248, 250, 252, 0.95);
-  transition: color .25s ease;
-  animation: hud-timer-tick .14s ease-out both; /* 每秒轻微淡入，数字变化更自然 */
-}
-.hud-timer-value.is-ok { color: #34C759; }
-.hud-timer-sep {
-  width: 1px;
-  height: 14px;
-  background: rgba(255, 255, 255, 0.12);
-  margin: 0 2px;
-}
-@keyframes hud-timer-tick {
-  from { opacity: .5; }
-  to { opacity: 1; }
-}
-
-/* ---------- 空状态（摄像头未启动） ---------- */
-.cam-empty {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-align: center;
-  padding: 20px;
-  pointer-events: none;
-  background:
-    radial-gradient(560px 400px at 50% 42%, rgba(37, 99, 235, 0.10), transparent 62%),
-    linear-gradient(180deg, rgba(11, 18, 32, 0) 0%, rgba(11, 18, 32, 0) 60%, rgba(11, 18, 32, .5) 100%);
-  animation: cam-empty-in .5s var(--ease) both;
-}
-.cam-empty-ic { font-size: 46px; line-height: 1; opacity: .95; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35)); }
-.cam-empty-title { font-size: 19px; font-weight: 700; color: #f8fafc; letter-spacing: .01em; }
-.cam-empty-desc { font-size: 13.5px; color: #94a3b8; max-width: 320px; line-height: 1.55; }
-
-@keyframes cam-empty-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* ---------- 系统状态徽标（右下角，视觉优先级低于训练建议） ---------- */
-.cam-chip {
-  position: absolute;
-  bottom: 16px;
-  right: 16px;
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 600;
-  background: rgba(15, 23, 42, .55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, .14);
-  pointer-events: none;
-}
-.cam-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.chip-live { color: #d1fae5; }
-.chip-live .cam-dot {
-  background: var(--accent);
-  animation: cam-breathe 2.4s var(--ease) infinite;
-}
-.chip-loading { color: #dbeafe; }
-.chip-loading .cam-dot {
-  border: 2px solid rgba(37, 99, 235, .28);
-  border-top-color: var(--primary);
-  background: transparent;
-  animation: cam-spin .85s linear infinite;
-}
-
-/* 轻微呼吸：克制、低打扰 */
-@keyframes cam-breathe {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-  50% { opacity: .75; box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); }
-}
-@keyframes cam-spin { to { transform: rotate(360deg); } }
-
-@media (max-width: 900px) {
-  /* 核心魔法 2：让相机框按手机屏幕比例自动缩放，绝不超出屏幕 */
-  .camera-container {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 4 / 3;
-    margin: 0 auto;
-    border-radius: var(--radius-md);
-  }
-  .cam-chip { bottom: 12px; right: 12px; }
-}
+.vision-panel { overflow: hidden; border-radius: var(--radius-lg); border: 1px solid #364345; background: var(--stage); color: #eef4f2; min-width: 0; }
+.stage-toolbar { display: flex; justify-content: space-between; align-items: center; padding: 15px 22px; border-bottom: 1px solid #3a4749; font-size: 12px; }.stage-source,.stage-status { display: flex; align-items: center; gap: 9px; }.stage-source { font-weight: 600; }.stage-source svg { width: 17px; }.stage-status { color: #b9c9c5; }.stage-status i { width: 6px; height: 6px; background: #96a7a2; border-radius: 50%; }.stage-status i.live { background: #80c4af; }.stage-status i.connecting { background: #b9d5ef; }
+.camera-container { position: relative; width: 100%; height: clamp(300px, 52vh, 540px); overflow: hidden; background: var(--stage); }
+.input_video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none; }
+.output_canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
+.cam-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+.cam-empty .pose-figure { height: clamp(130px, 23vh, 235px); width: 235px; color: #89bfb2; margin-bottom: 16px; }
+.cam-empty-copy h2 { color: #f1f5f4; font-weight: 600; font-size: clamp(20px, 2vw, 25px); letter-spacing: .02em; margin: 6px 0 9px; }.cam-empty-copy > p:last-child { color: #bbc9c6; font-size: 12px; max-width: 370px; line-height: 1.9; }.stage-eyebrow { color: #a7cabe; font-size: 11px; letter-spacing: .1em; }
+.frame-corner { position: absolute; width: 20px; height: 20px; border-color: #536a63; border-style: solid; border-width: 0; }.corner-tl { top: 25px; left: 25px; border-top-width: 1px; border-left-width: 1px; }.corner-tr { top: 25px; right: 25px; border-top-width: 1px; border-right-width: 1px; }.corner-bl { bottom: 55px; left: 25px; border-bottom-width: 1px; border-left-width: 1px; }.corner-br { bottom: 55px; right: 25px; border-bottom-width: 1px; border-right-width: 1px; }
+.stage-local { position: absolute; bottom: 14px; left: 22px; display: flex; align-items: center; gap: 6px; font-size: 10px; color: #b3c1bd; }.stage-local svg { width: 13px; height: 13px; }.stage-live-tag { position: absolute; top: 14px; left: 18px; background: #202b2d; border: 1px solid #60736c; border-radius: 5px; padding: 6px 9px; font-size: 11px; display: flex; align-items: center; gap: 7px; }.stage-live-tag i { width: 6px; height: 6px; background: #9eccbd; border-radius: 50%; }
+.feedback-strip { display: grid; grid-template-columns: minmax(0, 1fr) 85px 115px 115px; border-top: 1px solid #3a4749; background: #263234; padding: 23px 22px; gap: 18px; }.feedback-label { display: block; font-size: 10px; color: #b4c4bf; margin-bottom: 8px; }.feedback-status strong { display: block; font-size: 15px; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }.feedback-status p { color: #b4c4bf; font-size: 11px; margin-top: 5px; }.feedback-status strong.feedback-good { color: #a3dcc6; }.timer-item { padding-left: 18px; border-left: 1px solid #465554; }.timer-item strong { font-family: var(--font-data); font-size: 30px; font-weight: 400; line-height: 1.3; font-variant-numeric: tabular-nums; }.effective-timer strong { color: #a3dcc6; }.exam-feedback { grid-template-columns: minmax(0, 1fr) 150px; }
+.camera-error { display: flex; gap: 10px; padding: 16px 22px; border-top: 1px solid #66563f; background: #3b352b; color: #f2d5a4; font-size: 12px; }.camera-error strong { font-weight: 600; }.camera-error p { margin-top: 4px; line-height: 1.7; }.camera-error svg { width: 17px; }
+.danmaku { position: absolute; left: 100%; top: 14%; z-index: 5; font-size: 20px; font-weight: 600; color: #e1f1e9; background: #263234; padding: 8px 14px; border-radius: 6px; white-space: nowrap; opacity: 0; pointer-events: none; }
+@media (max-width: 1100px) { .feedback-strip { grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 18px; }.feedback-status { grid-column: 1 / -1; }.timer-item { padding-left: 12px; }.score-item { padding-left: 0; border-left: 0; }.timer-item strong { font-size: 25px; }.feedback-status strong { font-size: 13px; }.exam-feedback { grid-template-columns: minmax(0, 1fr) 90px; }.exam-feedback .feedback-status { grid-column: auto; } }
+@media (max-width: 700px) { .stage-toolbar { padding: 13px 16px; font-size: 11px; }.camera-container { height: clamp(200px, 33dvh, 280px); }.cam-empty { padding: 18px; }.cam-empty .pose-figure { height: 135px; margin-bottom: 10px; }.cam-empty-copy h2 { font-size: 18px; }.cam-empty-copy > p:last-child { font-size: 11px; }.stage-eyebrow { font-size: 10px; }.frame-corner { width: 12px; height: 12px; }.corner-tl,.corner-tr { top: 16px; }.corner-tl,.corner-bl { left: 16px; }.corner-tr,.corner-br { right: 16px; }.feedback-strip { grid-template-columns: 1fr 1fr; gap: 18px; padding: 18px 16px; }.feedback-status { grid-column: 1 / -1; }.timer-item { border-left: 0; padding: 0; }.feedback-label { font-size: 11px; }.timer-item strong { font-size: 27px; }.exam-feedback .feedback-status { grid-column: auto; }.exam-feedback { grid-template-columns: minmax(0, 1fr) 90px; }.stage-local { font-size: 9px; left: 16px; } }
+</style>
+<style scoped>
+.stage-wait-tag { position: absolute; top: 18px; left: 20px; padding: 6px 10px; border-radius: 5px; background: #263234; color: #e1d3ad; font-size: 12px; }
+@media (max-width: 700px) { .stage-toolbar, .feedback-label, .cam-empty-copy > p:last-child, .stage-eyebrow { font-size: 12px; }.feedback-label { margin-bottom: 4px; }.cam-empty { padding-bottom: 42px; }.feedback-status p { font-size: 12px; }.stage-local { font-size: 11px; }.stage-wait-tag { left: 16px; top: 12px; }.timer-item strong { font-size: 24px; } }
+</style>
+<style scoped>
+@media (max-width: 700px) { .camera-container:not(.is-running) { height: 210px; }.cam-empty .pose-figure { height: 50px; }.camera-container.has-error:not(.is-running) { height: 160px; }.has-error:not(.is-running) .pose-figure { display: none; }.feedback-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px 16px; gap: 10px 12px; }.feedback-status { grid-column: 1 / -1; }.timer-item strong { font-size: 25px; }.feedback-label { font-size: 12px; }.exam-feedback { grid-template-columns: minmax(0, 1fr) 85px; }.exam-feedback .feedback-status { grid-column: auto; } }
 </style>
